@@ -94,6 +94,15 @@
       "shape": "cws_cloud"
     }
   ],
+  "retinal_treatment": [
+    {
+      "id": "laser_scar",
+      "name": "Jejas Laser",
+      "type": "point",
+      "color": "#92400E",
+      "shape": "outlined_circle"
+    }
+  ],
   "structural_breaks": [
     {
       "id": "hst",

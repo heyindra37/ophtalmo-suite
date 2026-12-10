@@ -12,6 +12,7 @@ import { QUADRANTS4, drImpression, drPlacementError, emptyDrInputs, gradeDr, typ
 
 const CATEGORY_LABELS: Record<string, string> = {
   vascular_diabetic: "Vaskular / Diabetik",
+  retinal_treatment: "Terapi Retina",
   structural_breaks: "Robekan & Degenerasi",
   detachment_macula: "Ablasio & Makula",
   vitreous: "Vitreus (hijau)",
