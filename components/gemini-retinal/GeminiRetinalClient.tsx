@@ -8,10 +8,11 @@ import { buildNarrative, type DrawnItem, type LesionDef } from "@/lib/gemini-ret
 import { GlobalMapCanvas, ViewportCanvas } from "./Canvases";
 import type Konva from "konva";
 import { composeImage, downloadCanvas, type ExportScope, type ImageFormat } from "@/lib/gemini-retinal/exportImage";
-import { QUADRANTS4, drImpression, emptyDrInputs, gradeDr, type DrInputs, type DrResult } from "@/lib/gemini-retinal/drGrading";
+import { QUADRANTS4, drImpression, drPlacementError, emptyDrInputs, gradeDr, type DrInputs, type DrResult } from "@/lib/gemini-retinal/drGrading";
 
 const CATEGORY_LABELS: Record<string, string> = {
   vascular_diabetic: "Vaskular / Diabetik",
+  retinal_treatment: "Terapi Retina",
   structural_breaks: "Robekan & Degenerasi",
   detachment_macula: "Ablasio & Makula",
   vitreous: "Vitreus (hijau)",
@@ -38,10 +39,12 @@ interface State {
   lesions: Record<Eye, DrawnItem[]>;
   drMode: boolean;
   drInputs: Record<Eye, DrInputs>;
+  /** Schematic vessels from the disc, drawn as an orientation aid. */
+  showVessels: boolean;
 }
 
 function initialState(): State {
-  return { eye: "OD", lesions: { OD: [], OS: [] }, drMode: false, drInputs: { OD: emptyDrInputs(), OS: emptyDrInputs() } };
+  return { eye: "OD", lesions: { OD: [], OS: [] }, drMode: false, drInputs: { OD: emptyDrInputs(), OS: emptyDrInputs() }, showVessels: true };
 }
 
 /** Saved sessions from before DR mode existed lack the DR fields. */
@@ -63,6 +66,7 @@ type Action =
   | { type: "clearAll" }
   | { type: "load"; state: State }
   | { type: "drMode"; on: boolean }
+  | { type: "vessels"; on: boolean }
   | { type: "drInput"; input: DrInputs };
 
 function reducer(s: State, a: Action): State {
@@ -83,6 +87,8 @@ function reducer(s: State, a: Action): State {
       return a.state;
     case "drMode":
       return { ...s, drMode: a.on };
+    case "vessels":
+      return { ...s, showVessels: a.on };
     case "drInput":
       return { ...s, drInputs: { ...s.drInputs, [s.eye]: a.input } };
   }
@@ -109,6 +115,7 @@ export default function GeminiRetinalClient() {
   const [lesionId, setLesionId] = useState(DEFS[0].id);
   const [tool, setTool] = useState<"pin" | "brush">(DEFS[0].type === "area" ? "brush" : "pin");
   const [brushWidth, setBrushWidth] = useState(0.06);
+  const [placementError, setPlacementError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState<ImageFormat | null>(null);
   const [exportScope, setExportScope] = useState<ExportScope>("ODS");
@@ -154,19 +161,21 @@ export default function GeminiRetinalClient() {
   const onh = onhPointer(state.eye, gaze);
 
   const pickLesion = (id: string) => {
+    setPlacementError(null);
     setLesionId(id);
     const d = DEFS.find((x) => x.id === id);
     if (d) setTool(d.type === "area" ? "brush" : "pin");
   };
 
-  const addPin = (p: Pt) => dispatch({ type: "add", item: { uid: uid(), lesionId, kind: "pin", points: [p] } });
-  const addStroke = (pts: Pt[]) =>
-    dispatch({
-      type: "add",
-      item: pts.length === 1
-        ? { uid: uid(), lesionId, kind: "pin", points: pts }
-        : { uid: uid(), lesionId, kind: "stroke", points: pts, width: brushWidth },
-    });
+  const addLesion = (points: Pt[]) => {
+    const error = drPlacementError(lesionId, points, state.eye);
+    setPlacementError(error);
+    if (error) return;
+    const item: DrawnItem = points.length === 1
+      ? { uid: uid(), lesionId, kind: "pin", points }
+      : { uid: uid(), lesionId, kind: "stroke", points, width: brushWidth };
+    dispatch({ type: "add", item });
+  };
 
   // The OD/OS maps used for export are mounted only while exporting, then captured after paint.
   useEffect(() => {
@@ -233,7 +242,10 @@ export default function GeminiRetinalClient() {
             {(["OD", "OS"] as Eye[]).map((e) => (
               <button
                 key={e}
-                onClick={() => dispatch({ type: "eye", eye: e })}
+                onClick={() => {
+                  setPlacementError(null);
+                  dispatch({ type: "eye", eye: e });
+                }}
                 className={`px-4 py-1.5 text-sm rounded-lg font-semibold ${
                   state.eye === e ? "bg-teal-600 text-white" : "bg-gray-100 text-slate-600 hover:bg-gray-200"
                 }`}
@@ -292,11 +304,13 @@ export default function GeminiRetinalClient() {
                     defs={DEFS}
                     tool={tool}
                     brushWidth={brushWidth}
-                    onPin={addPin}
-                    onStroke={addStroke}
+                    onPin={(p) => addLesion([p])}
+                    onStroke={addLesion}
+                    vessels={state.showVessels}
                   />
                 )}
               </div>
+              {placementError && <p role="status" className="self-start text-sm text-red-700">{placementError}</p>}
             </section>
 
             <section className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 flex flex-col gap-3">
@@ -324,7 +338,7 @@ export default function GeminiRetinalClient() {
                   >
                     {CATEGORIES.map(([cat, defs]) => (
                       <optgroup key={cat} label={CATEGORY_LABELS[cat] ?? cat}>
-                        {defs.map((d) => (
+                        {defs.filter((d) => !d.legacy).map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.name}
                           </option>
@@ -334,6 +348,17 @@ export default function GeminiRetinalClient() {
                   </select>
                 </div>
               </label>
+              <p className="text-xs leading-relaxed text-slate-600">
+                Ragu menentukan jenis lesi?{" "}
+                <a
+                  href="https://gamma.app/docs/Retinopati-Diabetik-Panduan-Saku-Praktik-9jkw48go5tagw1z"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-teal-700 underline underline-offset-2 hover:text-teal-900"
+                >
+                  Buka panduan retinopati diabetik
+                </a>
+              </p>
               {tool === "brush" && (
                 <label className="text-xs text-slate-500">
                   Ukuran brush
@@ -375,11 +400,22 @@ export default function GeminiRetinalClient() {
 
           {/* Right panel */}
           <section className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 flex flex-col gap-2 min-w-0">
-            <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-              Peta Fundus {state.eye} (Amsler-Dubois) — menghadap pasien
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                Peta Fundus {state.eye} (Amsler-Dubois) — menghadap pasien
+              </h2>
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="accent-teal-600"
+                  checked={state.showVessels}
+                  onChange={(e) => dispatch({ type: "vessels", on: e.target.checked })}
+                />
+                Pembuluh darah dari ONH
+              </label>
+            </div>
             <div ref={rightRef} className="w-full flex justify-center">
-              {rightW > 0 && <GlobalMapCanvas size={mapSize} eye={state.eye} gaze={gaze} items={items} defs={DEFS} />}
+              {rightW > 0 && <GlobalMapCanvas size={mapSize} eye={state.eye} gaze={gaze} items={items} defs={DEFS} vessels={state.showVessels} />}
             </div>
             <p className="text-[11px] text-slate-400">
               Lingkaran putus-putus hijau = area yang sedang dilihat lensa. N = nasal, T = temporal.
@@ -408,6 +444,7 @@ export default function GeminiRetinalClient() {
                 items={state.lesions[e]}
                 defs={DEFS}
                 showLens={false}
+                vessels={state.showVessels}
                 stageRef={e === "OD" ? exportOd : exportOs}
               />
             ))}
@@ -499,9 +536,9 @@ function DrPanel({
         <span className={`text-sm font-bold px-3 py-1 rounded-full border ${result.grade === "none" && !result.confirmedNone ? "bg-gray-100 text-gray-600 border-gray-200" : GRADE_STYLE[result.grade]}`} data-testid="dr-grade">
           {result.label}
         </span>
-        {result.dmeSuspect && (
+        {(result.dmeMarked || result.dmeSuspect) && (
           <span className="text-xs font-semibold px-2 py-1 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
-            Curiga DME — konfirmasi OCT
+            {result.dmeMarked ? "Macular Edema" : "Curiga DME — konfirmasi OCT"}
           </span>
         )}
         <span className="ml-auto text-xs text-slate-500">
@@ -555,7 +592,8 @@ function DrPanel({
             NVE ≥ ½ disc area
           </label>
           <p className="text-[11px] text-slate-400 mt-1">
-            NV yang digambar ≤1 diameter papil dari diskus otomatis dihitung NVD, selebihnya NVE. Venous beading & IRMA dihitung per kuadran dari gambar.
+            Pilih NVD untuk diskus optikus dan area hingga 1 diameter papil dari tepinya. Pilih NVE untuk area di luar batas tersebut.
+            Venous beading &amp; IRMA dihitung per kuadran dari gambar.
           </p>
         </div>
       </div>

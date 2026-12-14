@@ -13,6 +13,7 @@ import {
   gazeOffset,
   globalToLocal,
   onhPointer,
+  vesselPaths,
   localToGlobal,
   type Eye,
   type Gaze,
@@ -24,7 +25,7 @@ import { LesionNodes, type Projection } from "./LesionLayer";
 const LANDMARK = "#94a3b8";
 
 /** Equator, ora serrata, pars plana, 12 meridians, disc and fovea — drawn through any projection. */
-function Landmarks({ proj, eye, labels }: { proj: Projection; eye: Eye; labels: boolean }) {
+function Landmarks({ proj, eye, labels, vessels }: { proj: Projection; eye: Eye; labels: boolean; vessels: boolean }) {
   const c = proj.toScreen({ x: 0, y: 0 });
   const disc = proj.toScreen(discCenter(eye));
   const rings: [number, string][] = [
@@ -49,6 +50,17 @@ function Landmarks({ proj, eye, labels }: { proj: Projection; eye: Eye; labels: 
           )}
         </Group>
       ))}
+      {vessels &&
+        vesselPaths(eye).map((v, i) => {
+          const pts = v.pts.flatMap((p) => {
+            const s = proj.toScreen(p);
+            return [s.x, s.y];
+          });
+          const vein = v.kind === "vein";
+          return (
+            <Line key={`v${i}`} points={pts} tension={0.5} lineCap="round" stroke={vein ? "#991b1b" : "#f87171"} strokeWidth={vein ? 2.6 : 1.3} opacity={vein ? 0.35 : 0.55} />
+          );
+        })}
       <Circle x={disc.x} y={disc.y} radius={DISC_RADIUS * proj.scale} stroke="#d97706" strokeWidth={1.2} dash={[3, 3]} fill="#f59e0b" opacity={0.4} />
       <Text x={disc.x - 12} y={disc.y + DISC_RADIUS * proj.scale + 2} width={24} align="center" text="ONH" fontSize={9} fontStyle="bold" fill="#b45309" opacity={0.75} />
       <Circle x={c.x} y={c.y} radius={4} fill="#475569" />
@@ -71,6 +83,7 @@ export function GlobalMapCanvas({
   defs,
   stageRef,
   showLens = true,
+  vessels = true,
 }: {
   size: number;
   eye: Eye;
@@ -79,6 +92,7 @@ export function GlobalMapCanvas({
   defs: LesionDef[];
   stageRef?: Ref<Konva.Stage>;
   showLens?: boolean;
+  vessels?: boolean;
 }) {
   const scale = size / 2 / (R_PARS_PLANA + 0.16);
   const proj: Projection = {
@@ -91,7 +105,7 @@ export function GlobalMapCanvas({
     <Stage width={size} height={size} ref={stageRef}>
       <Layer>
         <Rect x={0} y={0} width={size} height={size} fill="#ffffff" listening={false} />
-        <Landmarks proj={proj} eye={eye} labels />
+        <Landmarks proj={proj} eye={eye} labels vessels={vessels} />
         <LesionNodes items={items} defs={defs} proj={proj} />
         <Circle visible={showLens} x={vc.x} y={vc.y} radius={VIEWPORT_RADIUS * scale} stroke="#0d9488" strokeWidth={2} dash={[8, 5]} listening={false} />
         <Text x={6} y={size / 2 + 10} text={nasalRight ? "T" : "N"} fontSize={12} fontStyle="bold" fill="#0f766e" />
@@ -140,6 +154,7 @@ export function ViewportCanvas({
   brushWidth,
   onPin,
   onStroke,
+  vessels = true,
 }: {
   size: number;
   eye: Eye;
@@ -150,6 +165,7 @@ export function ViewportCanvas({
   brushWidth: number;
   onPin: (global: Pt) => void;
   onStroke: (globalPoints: Pt[]) => void;
+  vessels?: boolean;
 }) {
   const scale = size / 2 / VIEWPORT_RADIUS;
   const half = size / 2;
@@ -212,7 +228,7 @@ export function ViewportCanvas({
       <Layer>
         <Circle x={half} y={half} radius={half - 1} fill="#fff7ed" />
         <Group clipFunc={(ctx) => ctx.arc(half, half, half - 1, 0, Math.PI * 2)}>
-          <Landmarks proj={proj} eye={eye} labels={false} />
+          <Landmarks proj={proj} eye={eye} labels={false} vessels={vessels} />
           <LesionNodes items={items} defs={defs} proj={proj} />
           <OffLensOnh eye={eye} gaze={gaze} half={half} scale={scale} toLocalScreen={toLocalScreen} />
           <Line ref={liveLine} points={[]} stroke="#0d9488" strokeWidth={brushWidth * scale} opacity={0.5} lineCap="round" lineJoin="round" listening={false} />
