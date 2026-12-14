@@ -146,3 +146,46 @@ export function onhPointer(eye: Eye, gaze: Gaze): OnhPointer {
   const direction = distance < 0.02 ? "pusat" : DIRECTIONS_FROM_EAST[Math.round(deg / 45) % 8];
   return { local, distance, inside: distance <= VIEWPORT_RADIUS, direction };
 }
+
+export interface VesselPath {
+  kind: "vein" | "artery";
+  pts: Pt[];
+}
+
+/**
+ * Superior half-branches in OD map coordinates (nasal = +x), each starting inside the disc.
+ * Normal anatomy: the central retinal vessels split into superior and inferior trunks, each dividing into a
+ * temporal and a nasal branch, so there are four main branches and none crosses the horizontal raphe.
+ * The temporal arcade climbs from the disc, arches over the macula (about 3.5 mm above the fovea) and then
+ * diverges toward the temporal periphery; the nasal branch runs obliquely up and nasally, flattening out.
+ */
+const VESSEL_BRANCHES: Pt[][] = [
+  [{ x: 0.2, y: 0.03 }, { x: 0.19, y: 0.08 }, { x: 0.15, y: 0.13 }, { x: 0.07, y: 0.165 }, { x: -0.05, y: 0.18 }, { x: -0.2, y: 0.2 }, { x: -0.4, y: 0.25 }, { x: -0.6, y: 0.33 }, { x: -0.8, y: 0.43 }],
+  [{ x: 0.2, y: 0.04 }, { x: 0.24, y: 0.12 }, { x: 0.31, y: 0.22 }, { x: 0.42, y: 0.32 }, { x: 0.56, y: 0.4 }, { x: 0.72, y: 0.45 }],
+];
+
+/** Shifts a polyline sideways (towards the left of its direction) so the artery runs beside the vein. */
+function offsetPath(pts: Pt[], d: number): Pt[] {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)];
+    const b = pts[Math.min(pts.length - 1, i + 1)];
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: p.x - ((b.y - a.y) / len) * d, y: p.y + ((b.x - a.x) / len) * d };
+  });
+}
+
+/**
+ * Schematic vessels leaving the optic disc, as an orientation aid: the four main branches (superotemporal,
+ * inferotemporal, superonasal, inferonasal), each a vein with a thinner artery beside it. Drawn for OD and
+ * mirrored for OS.
+ */
+export function vesselPaths(eye: Eye): VesselPath[] {
+  const sign = eye === "OD" ? 1 : -1;
+  const fix = (pts: Pt[]) => pts.map((p) => ({ x: p.x * sign, y: p.y }));
+  const flipY = (pts: Pt[]) => pts.map((p) => ({ x: p.x, y: -p.y }));
+  const branches = [...VESSEL_BRANCHES, ...VESSEL_BRANCHES.map(flipY)];
+  return branches.flatMap((b) => [
+    { kind: "vein" as const, pts: fix(b) },
+    { kind: "artery" as const, pts: fix(offsetPath(b, 0.014)) },
+  ]);
+}

@@ -256,7 +256,9 @@ export function LesionNodes({ items, defs, proj }: { items: DrawnItem[]; defs: L
       }
     }
     const opacity = byId.get(def.id)?.fill_opacity ?? 1;
-    const version = `${mine.map((m) => `${m.uid}:${m.points.length}`).join("|")}@${proj.scale.toFixed(2)}`;
+    // The cached bitmap is only valid for one projection: a new gaze moves the origin on screen, so it must be part of the key.
+    const o = proj.toScreen({ x: 0, y: 0 });
+    const version = `${mine.map((m) => `${m.uid}:${m.points.length}`).join("|")}@${proj.scale.toFixed(2)}@${o.x.toFixed(1)},${o.y.toFixed(1)}`;
     groups.push(
       opacity < 1 ? (
         <UnionGroup key={def.id} opacity={opacity} version={version}>
