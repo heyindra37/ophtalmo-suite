@@ -39,10 +39,12 @@ interface State {
   lesions: Record<Eye, DrawnItem[]>;
   drMode: boolean;
   drInputs: Record<Eye, DrInputs>;
+  /** Schematic vessels from the disc, drawn as an orientation aid. */
+  showVessels: boolean;
 }
 
 function initialState(): State {
-  return { eye: "OD", lesions: { OD: [], OS: [] }, drMode: false, drInputs: { OD: emptyDrInputs(), OS: emptyDrInputs() } };
+  return { eye: "OD", lesions: { OD: [], OS: [] }, drMode: false, drInputs: { OD: emptyDrInputs(), OS: emptyDrInputs() }, showVessels: true };
 }
 
 /** Saved sessions from before DR mode existed lack the DR fields. */
@@ -64,6 +66,7 @@ type Action =
   | { type: "clearAll" }
   | { type: "load"; state: State }
   | { type: "drMode"; on: boolean }
+  | { type: "vessels"; on: boolean }
   | { type: "drInput"; input: DrInputs };
 
 function reducer(s: State, a: Action): State {
@@ -84,6 +87,8 @@ function reducer(s: State, a: Action): State {
       return a.state;
     case "drMode":
       return { ...s, drMode: a.on };
+    case "vessels":
+      return { ...s, showVessels: a.on };
     case "drInput":
       return { ...s, drInputs: { ...s.drInputs, [s.eye]: a.input } };
   }
@@ -301,6 +306,7 @@ export default function GeminiRetinalClient() {
                     brushWidth={brushWidth}
                     onPin={(p) => addLesion([p])}
                     onStroke={addLesion}
+                    vessels={state.showVessels}
                   />
                 )}
               </div>
@@ -394,11 +400,22 @@ export default function GeminiRetinalClient() {
 
           {/* Right panel */}
           <section className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 flex flex-col gap-2 min-w-0">
-            <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-              Peta Fundus {state.eye} (Amsler-Dubois) — menghadap pasien
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                Peta Fundus {state.eye} (Amsler-Dubois) — menghadap pasien
+              </h2>
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="accent-teal-600"
+                  checked={state.showVessels}
+                  onChange={(e) => dispatch({ type: "vessels", on: e.target.checked })}
+                />
+                Pembuluh darah dari ONH
+              </label>
+            </div>
             <div ref={rightRef} className="w-full flex justify-center">
-              {rightW > 0 && <GlobalMapCanvas size={mapSize} eye={state.eye} gaze={gaze} items={items} defs={DEFS} />}
+              {rightW > 0 && <GlobalMapCanvas size={mapSize} eye={state.eye} gaze={gaze} items={items} defs={DEFS} vessels={state.showVessels} />}
             </div>
             <p className="text-[11px] text-slate-400">
               Lingkaran putus-putus hijau = area yang sedang dilihat lensa. N = nasal, T = temporal.
@@ -427,6 +444,7 @@ export default function GeminiRetinalClient() {
                 items={state.lesions[e]}
                 defs={DEFS}
                 showLens={false}
+                vessels={state.showVessels}
                 stageRef={e === "OD" ? exportOd : exportOs}
               />
             ))}
