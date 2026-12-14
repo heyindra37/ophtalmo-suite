@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OcuDrop Scheduler – Penjadwal Obat Tetes Mata</title>
+<title>Penjadwal Tetes Mata</title>
 <link rel="manifest" id="manifest-link">
 <meta name="theme-color" content="#0f172a">
 <!-- SheetJS for Excel export -->
@@ -133,7 +133,7 @@ footer.site-ft{text-align:center;padding:20px 16px 28px;font-size:12px;color:var
 <header>
   <div class="logo">💧</div>
   <div style="flex:1">
-    <div style="color:#fff;font-size:15px;font-weight:600">OcuDrop Scheduler</div>
+    <div style="color:#fff;font-size:15px;font-weight:600">Penjadwal Tetes Mata</div>
     <div style="color:var(--muted);font-size:11px">Penjadwal Otomatis Obat Tetes Mata</div>
   </div>
   <div id="db-count-badge" style="background:rgba(139,92,246,.25);color:#c4b5fd;border-radius:20px;padding:3px 12px;font-size:12px;font-weight:600;cursor:pointer" onclick="showTab('db')">
@@ -161,8 +161,14 @@ footer.site-ft{text-align:center;padding:20px 16px 28px;font-size:12px;color:var
         <div><label class="fl">Jam Tidur</label><input type="time" id="sleep" value="21:00" oninput="onTimeChange()"></div>
       </div>
       <div class="g3" style="margin-top:14px">
-        <div><label class="fl">Tanggal Mulai Regimen</label><input type="date" id="start-date" oninput="onStartDateChange()" title="Dipakai untuk menghitung tanggal tiap tahap tapering"></div>
+        <div><label class="fl" id="lbl-start">Tanggal Mulai Regimen</label><input type="date" id="start-date" oninput="onStartDateChange()" title="Dipakai untuk menghitung tanggal tiap tahap tapering"></div>
         <div><label class="fl">Tanggal Kontrol</label><input type="date" id="control-date" oninput="onControlDateChange()" title="Dipakai untuk menghitung kebutuhan obat (tab Kebutuhan) sampai kontrol berikutnya"></div>
+      </div>
+      <div style="margin-top:12px">
+        <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer">
+          <input type="checkbox" id="postop" onchange="onPostopChange()" style="margin-top:3px">
+          <span><strong>Mode post-op</strong> — teks EMR singkat berupa kalimat: “Operasi tanggal …”, lalu tiap obat dengan tahapannya. Tanggal Mulai Regimen dipakai sebagai tanggal operasi.</span>
+        </label>
       </div>
       <div id="span-notice" class="notice g">✓ Waktu aktif: <strong>15 jam 0 menit</strong> (06:00 – 21:00)</div>
       <div class="g3" style="margin-top:14px">
@@ -432,13 +438,14 @@ const DRUG_FORMS={
 const FREQ_OPTS=[
   {v:-1,l:'Tiap jam selama bangun (q1h)'},
   {v:12,l:'Tiap 2 jam selama bangun (q2h) — mis. Lyterres trauma kimia'},
+  {v:18,l:'Tiap 3 jam selama bangun (q3h)'},
   {v:1, l:'1× / hari (q.d.)'},
   {v:2, l:'2× / hari (b.i.d.)'},
   {v:3, l:'3× / hari (t.i.d.)'},
   {v:4, l:'4× / hari (q.i.d.)'},
   {v:5, l:'5× / hari'},
-  {v:6, l:'6× / hari (q4h)'},
-  {v:8, l:'8× / hari (q3h)'},
+  {v:6, l:'6× / hari'},
+  {v:8, l:'8× / hari'},
 ];
 /* Auto-deteksi kelas obat dari substring nama (INN + ejaan Indonesia + beberapa merek umum).
    Dipakai HANYA untuk warning duplikasi kelas — bukan sumber kebenaran, tidak disimpan. */
@@ -482,7 +489,7 @@ function renderClassWarnings(){
     if(html){el.innerHTML=html;el.classList.remove('hidden');}else{el.innerHTML='';el.classList.add('hidden');}
   });
 }
-const FREQ_LATIN={1:'q.d.',2:'b.i.d.',3:'t.i.d.',4:'q.i.d.',6:'q4h',8:'q3h',12:'q2h'};
+const FREQ_LATIN={1:'q.d.',2:'b.i.d.',3:'t.i.d.',4:'q.i.d.',12:'q2h',18:'q3h'};
 
 /* Kemasan tetes mata — dipakai untuk hitung kebutuhan botol/minidose sampai tanggal kontrol.
    Kapasitas = volume(mL) x 20 tetes/mL (drop factor standar farmasi), dibulatkan sesuai kemasan riil. */
@@ -533,6 +540,7 @@ let schedulingMode='interval'; // 'interval' | 'insert'
 /* Mesin multi-hari: tanggal mulai regimen + hari ke-berapa yang sedang dilihat (0 = hari mulai). */
 let startDate=new Date().toISOString().slice(0,10); // 'YYYY-MM-DD'
 let controlDate=''; // 'YYYY-MM-DD', dipakai untuk hitung kebutuhan obat sampai kontrol
+let postopMode=false; // true → teks EMR singkat berformat kalimat post-op
 let viewDayOffset=0;
 
 function getMinGap(){
@@ -563,6 +571,14 @@ function onStartDateChange(){
   if(!$('tab-schedule').classList.contains('hidden'))renderAll();
   if(!$('tab-kebutuhan').classList.contains('hidden'))renderKebutuhan();
 }
+function syncPostopUI(){
+  const cb=$('postop');if(cb)cb.checked=postopMode;
+  const lb=$('lbl-start');if(lb)lb.textContent=postopMode?'Tanggal Operasi (hari ke-1 regimen)':'Tanggal Mulai Regimen';
+}
+function onPostopChange(){
+  postopMode=$('postop').checked;syncPostopUI();
+  if($('tab-setup').classList.contains('hidden'))renderAll();
+}
 function onControlDateChange(){
   controlDate=$('control-date').value||'';
   if(!$('tab-kebutuhan').classList.contains('hidden'))renderKebutuhan();
@@ -575,7 +591,7 @@ function dateForOffset(offset){
   return dt;
 }
 function fmtDate(dt){return dt.toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});}
-function freqShort(freq){if(freq===-1)return'q1h';if(freq===12)return'q2h';return FREQ_LATIN[freq]||freq+'×/hari';}
+function freqShort(freq){if(freq===-1)return'q1h';if(freq===12)return'q2h';if(freq===18)return'q3h';return FREQ_LATIN[freq]||freq+'×/hari';}
 function anyTaper(){return drugs.some(d=>Array.isArray(d.phases)&&d.phases.length>0);}
 /* Hari terakhir yang masih menampilkan transisi/stop tapering (batas navigasi). */
 function maxTaperDay(){let mx=0;drugs.forEach(d=>{if(!Array.isArray(d.phases)||!d.phases.length)return;let sum=0;d.phases.forEach(ph=>{if(ph.days!=null)sum+=ph.days;});mx=Math.max(mx,sum);});return mx;}
@@ -609,12 +625,14 @@ function resolveFreq(freq){
   const{span}=getSpan();
   if(freq===-1)return Math.max(1,Math.floor(span/60));
   if(freq===12)return Math.max(1,Math.floor(span/120));
+  if(freq===18)return Math.max(1,Math.floor(span/180));
   return freq;
 }
 /** Interval antar tetes target (menit) untuk tampilan & edukasi — q1h/q2h tetap 60/120, bukan span÷n */
 function intervalHintMinutes(freq,span,rf){
   if(freq===-1)return 60;
   if(freq===12)return 120;
+  if(freq===18)return 180;
   return computeFriendlyInterval(span,rf);
 }
 /* Grid "jam rapi" mengikuti jarak minimal antar obat (min-gap) yang dikonfigurasi user,
@@ -690,7 +708,7 @@ function saveRecord(showMsg=false){
       const evs=sched.filter(e=>e.d.id===d.id).map(e=>toTime(e.t));
       return{...d,times:evs};
     }),
-    rawState:{drugs:JSON.parse(JSON.stringify(drugs)),wake:$('wake').value,sleep:$('sleep').value,pat,minGap:getMinGap(),schedulingMode:schedulingMode,startDate:startDate,controlDate:controlDate,conflictResolutions:JSON.parse(JSON.stringify(conflictResolutions))},
+    rawState:{drugs:JSON.parse(JSON.stringify(drugs)),wake:$('wake').value,sleep:$('sleep').value,pat,minGap:getMinGap(),schedulingMode:schedulingMode,startDate:startDate,controlDate:controlDate,postop:postopMode,conflictResolutions:JSON.parse(JSON.stringify(conflictResolutions))},
   };
   const db=loadDB();
   db.unshift(record);
@@ -743,6 +761,7 @@ function loadRecordToInput(rec){
   $('start-date').value=startDate;
   controlDate=rs.controlDate||'';
   $('control-date').value=controlDate;
+  postopMode=!!rs.postop;syncPostopUI();
   viewDayOffset=0;
   conflictResolutions=Array.isArray(rs.conflictResolutions)?rs.conflictResolutions.slice():[];
   drugs=JSON.parse(JSON.stringify(rs.drugs)).map(migrateDrug);
@@ -792,6 +811,7 @@ function exportExcel(){
       const evTimes=(r.drugSnapshot&&r.drugSnapshot[di])?r.drugSnapshot[di].times.join(', '):'';
       const freqLabel=d.freq===-1?`q1h (${d.resolvedFreq}×/hari)`:
         d.freq===12?`q2h (${d.resolvedFreq}×/hari selama bangun)`:
+        d.freq===18?`q3h (${d.resolvedFreq}×/hari selama bangun)`:
         (FREQ_LATIN[d.resolvedFreq]||d.resolvedFreq+'×/hari')+` (${d.resolvedFreq}×/hari)`;
       const modeLab=d.mode==='fix'?'Jam Tetap':d.mode==='alternate'?'Selang-seling':'Otomatis';
       detRows.push([ri+1,r.savedAt.replace('T',' '),r.patientName,di+1,d.name||'(tanpa nama)',EYE_F[d.eye],freqLabel,modeLab,evTimes,d.note||'']);
@@ -815,7 +835,7 @@ function exportExcel(){
   styleHeader(ws3,tlRows[0].length);
   XLSX.utils.book_append_sheet(wb,ws3,'Timeline');
 
-  XLSX.writeFile(wb,`OcuDrop_Data_${new Date().toISOString().slice(0,10)}.xlsx`);
+  XLSX.writeFile(wb,`PenjadwalTetesMata_Data_${new Date().toISOString().slice(0,10)}.xlsx`);
 }
 
 function styleHeader(ws,ncols){
@@ -834,7 +854,7 @@ function exportCSV(){
   db.forEach(r=>{
     r.drugs.forEach((d,di)=>{
       const evTimes=(r.drugSnapshot&&r.drugSnapshot[di])?r.drugSnapshot[di].times.join(' | '):'';
-      const freqLabel=d.freq===-1?`q1h(${d.resolvedFreq}x)`:d.freq===12?`q2h(${d.resolvedFreq}x)`:d.resolvedFreq+'x/hari';
+      const freqLabel=d.freq===-1?`q1h(${d.resolvedFreq}x)`:d.freq===12?`q2h(${d.resolvedFreq}x)`:d.freq===18?`q3h(${d.resolvedFreq}x)`:d.resolvedFreq+'x/hari';
       const modeLab2=d.mode==='fix'?'Jam Tetap':d.mode==='alternate'?'Selang-seling':'Otomatis';
       rows.push([r.savedAt.replace('T',' '),r.patientName,r.wake,r.sleep,di+1,d.name,EYE_F[d.eye],freqLabel,modeLab2,evTimes,d.note||'']);
     });
@@ -842,7 +862,7 @@ function exportCSV(){
   const csv=rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`OcuDrop_Data_${new Date().toISOString().slice(0,10)}.csv`;
+  a.download=`PenjadwalTetesMata_Data_${new Date().toISOString().slice(0,10)}.csv`;
   a.click();
 }
 
@@ -850,7 +870,7 @@ function backupJSON(){
   const db=loadDB();
   const blob=new Blob([JSON.stringify({version:2,exportedAt:nowISO(),records:db},null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`OcuDrop_Backup_${new Date().toISOString().slice(0,10)}.json`;
+  a.download=`PenjadwalTetesMata_Backup_${new Date().toISOString().slice(0,10)}.json`;
   a.click();
 }
 
@@ -1062,6 +1082,8 @@ function buildRawSlots(){
         for(let i=0;i<rf;i++)rtList.push(wm+i*60);
       }else if(d.freq===12){
         for(let i=0;i<rf;i++)rtList.push(wm+i*120);
+      }else if(d.freq===18){
+        for(let i=0;i<rf;i++)rtList.push(wm+i*180);
       }else{
         const ivl=computeFriendlyInterval(span,rf);
         for(let i=0;i<rf;i++)rtList.push(wm+i*ivl);
@@ -1327,6 +1349,44 @@ function setPhase(id,idx,key,val){const d=drugs.find(x=>x.id===id);if(!d||!d.pha
 function togglePhaseOngoing(id,idx,checked){const d=drugs.find(x=>x.id===id);if(!d||!d.phases||!d.phases[idx])return;
   d.phases[idx].days=checked?null:7;
   renderDrugList();if(!$('tab-schedule').classList.contains('hidden'))renderAll();}
+/* ── Tapering off: turun satu anak tangga per tahap sampai 1× sehari, lalu STOP ──
+   Hasilnya hanya mengisi d.phases (semua tahap berhingga), jadi Kartu, EMR, navigasi hari,
+   dan Kebutuhan memakai jalur tapering yang sudah ada. Tahap tetap bisa diedit manual. */
+const TAPER_LADDER=[-1,12,8,6,4,3,2,1];
+const taperDraft={}; // id obat → {start, days} selama panel terbuka
+function taperOffPhases(start,days){
+  const i=TAPER_LADDER.indexOf(start);
+  return TAPER_LADDER.slice(i<0?TAPER_LADDER.indexOf(4):i).map(f=>({days,freq:f}));
+}
+function openTaperOff(id){const d=drugs.find(x=>x.id===id);if(!d)return;
+  taperDraft[id]={start:TAPER_LADDER.includes(d.freq)?d.freq:4,days:7};renderDrugList();}
+function closeTaperOff(id){delete taperDraft[id];renderDrugList();}
+function setTaperDraft(id,key,val){const t=taperDraft[id];if(!t)return;
+  const next=key==='start'?+val:(()=>{const n=parseInt(val,10);return Number.isFinite(n)&&n>=1?Math.min(n,365):7;})();
+  if(t[key]===next)return; // tanpa perubahan: jangan render ulang (menghindari render bersarang saat blur)
+  t[key]=next;
+  renderDrugList();}
+function applyTaperOff(id){const d=drugs.find(x=>x.id===id),t=taperDraft[id];if(!d||!t)return;
+  d.phases=taperOffPhases(t.start,t.days);delete taperDraft[id];
+  renderDrugList();if(!$('tab-schedule').classList.contains('hidden'))renderAll();}
+function taperOffPanel(d){
+  const t=taperDraft[d.id];if(!t)return'';
+  const ph=taperOffPhases(t.start,t.days);
+  const sel=TAPER_LADDER.map(v=>{const o=FREQ_OPTS.find(x=>x.v===v);return `<option value="${v}" ${t.start===v?'selected':''}>${o?o.l:v}</option>`;}).join('');
+  return `<div style="margin-top:8px;border:1px dashed #f59e0b66;border-radius:8px;padding:8px 10px;background:#fffbeb">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <span style="font-size:12px;font-weight:700;color:#b45309">📉 Tapering off</span>
+      <span style="font-size:12px;color:var(--slate)">mulai dari</span>
+      <select onchange="setTaperDraft(${d.id},'start',this.value)" style="padding:5px 8px;font-size:12px;max-width:230px">${sel}</select>
+      <span style="font-size:12px;color:var(--slate)">tiap tahap</span>
+      <input type="number" min="1" max="365" value="${t.days}" onchange="setTaperDraft(${d.id},'days',this.value)" style="width:64px;padding:5px 8px;font-size:12px">
+      <span style="font-size:12px;color:var(--slate)">hari</span>
+      <button class="btn btn-p" style="padding:4px 12px;font-size:12px" onclick="applyTaperOff(${d.id})">Buat</button>
+      <button class="btn" style="padding:4px 10px;font-size:12px" onclick="closeTaperOff(${d.id})">Batal</button>
+    </div>
+    <div style="font-size:11px;color:var(--slate);margin-top:6px">${ph.map(p=>freqEMR(p.freq)).join(' → ')} → stop · total ${ph.length*t.days} hari. Tahap bisa diedit setelah dibuat.${d.phases&&d.phases.length?' <strong>Tahap yang ada sekarang akan diganti.</strong>':''}</div>
+  </div>`;
+}
 
 function loadTemplates(){try{return JSON.parse(localStorage.getItem(TPL_KEY)||'[]');}catch{return[];}}
 function saveTemplates(a){localStorage.setItem(TPL_KEY,JSON.stringify(a));}
@@ -1399,7 +1459,7 @@ function copyTemplateTxt(tid){
   if(!t)return;
   const g=t.minGap!=null?t.minGap:10;
   const lines=[
-    `OcuDrop — Template: ${t.name}`,
+    `Penjadwal Tetes Mata — Template: ${t.name}`,
     `Disalin: ${new Date().toLocaleString('id-ID')}`,
     `Jam bangun – tidur: ${t.wake||'-'} – ${t.sleep||'-'}`,
     `Jarak antar obat berbeda: ${g} menit`,
@@ -1431,7 +1491,7 @@ function renderDrugList(){
   $('drug-list').innerHTML=drugs.map((d,idx)=>{
     const c=COLORS[idx%5];
     const rf=resolveFreq(d.freq);
-    const isQ1h=d.freq===-1,isQ2h=d.freq===12,isFix=d.mode==='fix',isAlt=d.mode==='alternate';
+    const isQ1h=d.freq===-1,isQ2h=d.freq===12,isQ3h=d.freq===18,isFix=d.mode==='fix',isAlt=d.mode==='alternate';
     const hasTaper=Array.isArray(d.phases)&&d.phases.length>0;
     const cls=detectClass(d.name);
     d.form=d.form||'tetes';
@@ -1475,9 +1535,16 @@ function renderDrugList(){
           ${d.phases.length>1?`<button class="btn btn-danger" style="padding:2px 7px;font-size:11px" onclick="removePhase(${d.id},${pi})">✕</button>`:''}
         </div>`;
       }).join('')}
-      <button class="btn" style="padding:4px 10px;font-size:12px" onclick="addPhase(${d.id})">+ Tahap</button>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <button class="btn" style="padding:4px 10px;font-size:12px" onclick="addPhase(${d.id})">+ Tahap</button>
+        ${isAlt?'':`<button class="btn" style="padding:4px 10px;font-size:12px" onclick="openTaperOff(${d.id})">📉 Atur ulang otomatis (tapering off)</button>`}
+      </div>
+      ${taperOffPanel(d)}
       <div style="font-size:11px;color:var(--slate);margin-top:6px">Frekuensi utama di atas dinonaktifkan saat tapering aktif — atur per tahap di sini. Tanggal tiap tahap dihitung dari <strong>Tanggal Mulai</strong>.</div>
-    </div>`:`<button class="btn" style="padding:5px 11px;font-size:12px;margin-top:8px" onclick="enableTaper(${d.id})">📉 Aktifkan Tapering (jadwal berubah per minggu)</button>`;
+    </div>`:`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+      <button class="btn" style="padding:5px 11px;font-size:12px" onclick="enableTaper(${d.id})">📉 Aktifkan Tapering (jadwal berubah per minggu)</button>
+      ${isAlt?'':`<button class="btn" style="padding:5px 11px;font-size:12px" onclick="openTaperOff(${d.id})">📉 Tapering off (turun bertahap sampai stop)</button>`}
+    </div>${taperOffPanel(d)}`;
     const eyeSel=`<select onchange="upDrug(${d.id},'eye',this.value)" style="padding:9px 11px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--card);color:var(--navy);font-family:inherit;outline:none">
       ${['OD','OS','OU'].map(e=>`<option value="${e}" ${d.eye===e?'selected':''}>${e==='OD'?'👁 Kanan (OD)':e==='OS'?'👁 Kiri (OS)':'👁👁 Kedua Mata'}</option>`).join('')}</select>`;
     const modeToggle=`<div class="mode-toggle" style="flex-wrap:wrap;max-width:100%">
@@ -1502,6 +1569,7 @@ function renderDrugList(){
     else if(!isFix){
       if(isQ1h)infoNote=`<span class="q1h-badge">⚡ q1h – ${rf}× tetes/hari</span>`;
       else if(isQ2h)infoNote=`<span class="q1h-badge">⏱ q2h – ${rf}× selama bangun</span>`;
+      else if(isQ3h)infoNote=`<span class="q1h-badge">⏱ q3h – ${rf}× selama bangun</span>`;
       else if(span>0)infoNote=`<span style="font-size:12px;color:var(--slate)">Interval: tiap ~${ivl>=60?Math.floor(ivl/60)+'j '+(ivl%60?ivl%60+'m':''):ivl+'m'}</span>`;
     }
     const fixBlock=isFix?`<div class="fix-times"><span style="font-size:12px;font-weight:600;color:var(--fix-tx);margin-right:4px">📌 Jam tetap:</span>
@@ -1651,10 +1719,10 @@ function renderAll(){
     const evs=sched.filter(e=>e.d.id===d.id);
     const ivl=intervalHintMinutes(rd.freq,span,rf);
     const ivlStr=ivl>=60?`${Math.floor(ivl/60)}j${ivl%60?' '+ivl%60+'m':''}`:ivl+'m';
-    const isFix=rd.mode==='fix',isQ1h=rd.freq===-1,isQ2h=rd.freq===12,isAlt=rd.mode==='alternate';
+    const isFix=rd.mode==='fix',isQ1h=rd.freq===-1,isQ2h=rd.freq===12,isQ3h=rd.freq===18,isAlt=rd.mode==='alternate';
     const formTag=rd.form&&rd.form!=='tetes'?` <span style="font-size:10px;color:#6d28d9">(${rd.form})</span>`:'';
     const freqLine=isAlt?'<span class="alt-badge">🔀 Selang-seling tiap jam</span>':
-      (isFix?'<span class="fix-badge">📌 Jam Tetap</span>':isQ1h?'<span class="q1h-badge">⚡ q1h</span>':isQ2h?'<span class="q1h-badge">⏱ q2h</span>':rf+'× / hari · tiap ~'+ivlStr);
+      (isFix?'<span class="fix-badge">📌 Jam Tetap</span>':isQ1h?'<span class="q1h-badge">⚡ q1h</span>':isQ2h?'<span class="q1h-badge">⏱ q2h</span>':isQ3h?'<span class="q1h-badge">⏱ q3h</span>':rf+'× / hari · tiap ~'+ivlStr);
     return `<div class="sum-card" style="border-top-color:${c.dot}">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
         <div style="width:10px;height:10px;border-radius:50%;background:${c.dot};flex-shrink:0"></div>
@@ -1745,15 +1813,80 @@ function renderAll(){
   if(!$('tab-kebutuhan').classList.contains('hidden'))renderKebutuhan();
 }
 
-/* ── Output EMR Singkat: 1 baris per obat ── */
+/* ── Output EMR Singkat ──
+   Obat tanpa tapering: 1 baris (+ jam untuk hari yang sedang dilihat).
+   Obat bertapering: 1 blok, 1 baris "- " per tahap dengan tanggal (EMR tidak punya bullet otomatis).
+   Salep: "dioleskan" / "jam oles"; tetes dan gel: "diteteskan" / "jam tetes". */
+const MONTH_SHORT=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+function fmtShortDate(dt){return `${dt.getDate()} ${MONTH_SHORT[dt.getMonth()]} ${dt.getFullYear()}`;}
+/* "5–11 Nov 2026", "29 Okt–4 Nov 2026", "30 Des 2026–5 Jan 2027"; satu hari → "5 Nov 2026". */
+function fmtShortRange(a,b){
+  const ay=a.getFullYear(),am=a.getMonth(),by=b.getFullYear(),bm=b.getMonth();
+  if(ay===by&&am===bm&&a.getDate()===b.getDate())return fmtShortDate(a);
+  if(ay===by&&am===bm)return `${a.getDate()}–${b.getDate()} ${MONTH_SHORT[bm]} ${by}`;
+  if(ay===by)return `${a.getDate()} ${MONTH_SHORT[am]}–${b.getDate()} ${MONTH_SHORT[bm]} ${by}`;
+  return `${fmtShortDate(a)}–${fmtShortDate(b)}`;
+}
+function freqEMR(freq){if(freq===-1)return'tiap jam';if(freq===12)return'tiap 2 jam';if(freq===18)return'tiap 3 jam';return freq+'× sehari';}
+function taperEMRLines(d){
+  const lines=[];let acc=0;
+  d.phases.forEach(ph=>{
+    const start=dateForOffset(acc);
+    if(ph.days==null){lines.push(`- ${freqEMR(ph.freq)}, mulai ${fmtShortDate(start)}, berlanjut sampai kontrol`);}
+    else{lines.push(`- ${freqEMR(ph.freq)}, ${fmtShortRange(start,dateForOffset(acc+ph.days-1))} (${ph.days} hari)`);acc+=ph.days;}
+  });
+  if(d.phases[d.phases.length-1].days!=null)lines.push(`- Stop mulai ${fmtShortDate(dateForOffset(acc))}`);
+  return lines;
+}
+/* ── Mode post-op: kalimat per obat, mis.
+   "Operasi tanggal 1 November" / "- Opexa tetes mata. Teteskan tiap 2 jam selama bangun. Mulai tanggal 4 November,
+   teteskan tiap 3 jam selama bangun. Mulai tanggal 6 November sampai kontrol tanggal 12 November, teteskan sehari 4 kali" */
+const MONTH_LONG=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+function fmtLongDate(dt,refYear){return `${dt.getDate()} ${MONTH_LONG[dt.getMonth()]}${dt.getFullYear()!==refYear?' '+dt.getFullYear():''}`;}
+function freqPhrase(freq){
+  if(freq===-1)return'tiap jam selama bangun';
+  if(freq===12)return'tiap 2 jam selama bangun';
+  if(freq===18)return'tiap 3 jam selama bangun';
+  return `sehari ${freq} kali`;
+}
+function postopDrugLine(d,refYear){
+  const verb=isApplied(d)?'Oleskan':'Teteskan';
+  const formWord=d.form==='salep'?'salep':d.form==='gel'?'gel':'tetes';
+  const nm=(d.name||'Obat').trim();
+  const eyeSfx=d.eye==='OD'?' kanan':d.eye==='OS'?' kiri':'';
+  // Jangan menggandakan kata sediaan bila sudah ada di nama obat (mis. "Salep Kloramfenikol").
+  const label=new RegExp(formWord,'i').test(nm)?(eyeSfx?`${nm} mata${eyeSfx}`:nm):`${nm} ${formWord} mata${eyeSfx}`;
+  const ph=(Array.isArray(d.phases)&&d.phases.length)?d.phases:[{days:null,freq:d.freq}];
+  const partner=d.mode==='alternate'?drugs.find(x=>x.id===d.altWith):null;
+  const phrase=f=>d.mode==='alternate'&&ph.length===1?`selang-seling tiap jam dengan ${(partner&&partner.name)||'obat pasangan'}`:freqPhrase(f);
+  let ctl='';
+  if(controlDate){const [y,m,dd]=controlDate.split('-').map(Number);ctl=` tanggal ${fmtLongDate(new Date(y,(m||1)-1,dd||1),refYear)}`;}
+  const parts=[];let acc=0;
+  ph.forEach((p,i)=>{
+    if(i===0)parts.push(`${verb} ${phrase(p.freq)}`);
+    else parts.push(`Mulai tanggal ${fmtLongDate(dateForOffset(acc),refYear)}${p.days==null?` sampai kontrol${ctl}`:''}, ${verb.toLowerCase()} ${phrase(p.freq)}`);
+    if(p.days!=null)acc+=p.days;
+  });
+  if(ph.length>1&&ph[ph.length-1].days!=null)parts.push(`Mulai tanggal ${fmtLongDate(dateForOffset(acc),refYear)}, obat dihentikan`);
+  return `- ${label}. ${parts.join('. ')}`;
+}
+function genEMRPostop(){
+  const op=dateForOffset(0),refYear=op.getFullYear();
+  const head=`Operasi tanggal ${fmtLongDate(op,new Date().getFullYear())}`;
+  return [head,...drugs.map(d=>postopDrugLine(d,refYear))].join('\n');
+}
 function genEMRShort(sched){
-  return drugs.map(d=>{
+  if(postopMode)return genEMRPostop();
+  const blocks=drugs.map(d=>{
     const evs=sched.filter(e=>e.d.id===d.id).map(e=>toTime(e.t));
     const name=(d.name||'Obat')+(isApplied(d)?` (${DRUG_FORMS[d.form].label})`:'');
     const timeLabel=isApplied(d)?'jam oles':'jam tetes';
     const note=d.note.trim();
-    return `${name}, ${usageInstruction(d)}, ${timeLabel}: ${evs.join(', ')}${note?`; Catatan: ${note}`:''}`;
-  }).join('\n');
+    const head=`${name}, ${usageInstruction(d)}`;
+    if(Array.isArray(d.phases)&&d.phases.length)return{multi:true,text:[head+':',...taperEMRLines(d),...(note?[`Catatan: ${note}`]:[])].join('\n')};
+    return{multi:false,text:`${head}, ${timeLabel}: ${evs.join(', ')}${note?`; Catatan: ${note}`:''}`};
+  });
+  return blocks.map(b=>b.text).join(blocks.some(b=>b.multi)?'\n\n':'\n');
 }
 
 /* ── Output Edukasi Lengkap ── */
@@ -1778,6 +1911,7 @@ function genEMRLong(sched,slots,pat,span){
       if(isAlt)freqLabel='Selang-seling tiap jam dengan obat pasangan (ulkus kornea, dll.)';
       else if(rd.freq===-1)freqLabel=`q1h (tiap jam, ${rf}×/hari)`;
       else if(rd.freq===12)freqLabel=`q2h (tiap 2 jam, ${rf}× selama bangun)`;
+      else if(rd.freq===18)freqLabel=`q3h (tiap 3 jam, ${rf}× selama bangun)`;
       else freqLabel=FREQ_LATIN[rf]?`${FREQ_LATIN[rf]} (${rf}×/hari)`:`${rf}×/hari`;
       const timeLabel=isApplied(d)?'Jam oles':'Jam tetes';
       const note=d.note.trim();
@@ -1821,7 +1955,7 @@ renderTemplateList();
 updateDBBadge();
 
 // PWA manifest
-const mf={name:'OcuDrop Scheduler',short_name:'OcuDrop',start_url:'.',display:'standalone',
+const mf={name:'Penjadwal Tetes Mata',short_name:'Tetes Mata',start_url:'.',display:'standalone',
   background_color:'#0f172a',theme_color:'#0f172a',
   icons:[{src:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">💧</text></svg>',sizes:'any',type:'image/svg+xml'}]};
 $('manifest-link').href=URL.createObjectURL(new Blob([JSON.stringify(mf)],{type:'application/json'}));
